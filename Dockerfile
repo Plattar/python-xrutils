@@ -1,121 +1,144 @@
-# Create a base from a pre-compiled version of USD tools
-# More info @ https://github.com/Plattar/python-usd
-FROM plattar/python-usd-ar:version-21.02-slim-buster
+# syntax=docker/dockerfile:1.7
 
-LABEL MAINTAINER PLATTAR(www.plattar.com)
+# Python XRUtils — adds 3D conversion tools on top of python-usd-ar.
+#
+# Tools included:
+#   * assimp       (https://github.com/assimp/assimp)
+#   * usd_from_gltf — Plattar fork of Google UFG (https://github.com/Plattar/usd_from_gltf)
+#
+# USD_VERSION pins the python-usd-ar base; this image follows its own version
+# scheme (set by the git tag at publish time) decoupled from OpenUSD releases.
+ARG USD_VERSION=26.05
+FROM ghcr.io/plattar/python-usd-ar:version-${USD_VERSION}
 
-ENV BASE_DIR="/usr/src/app"
+LABEL org.opencontainers.image.source="https://github.com/Plattar/python-xrutils"
+LABEL org.opencontainers.image.description="Pixar OpenUSD + Apple AR schemas + assimp + usd_from_gltf"
+LABEL org.opencontainers.image.licenses="Apache-2.0"
+LABEL org.opencontainers.image.vendor="Plattar"
 
-# our binary versions where applicable
-ENV ARCORE_VERSION="1.24.0"
-ENV FBX2GLTF_VERSION="0.9.7"
-ENV ASSIMP_VERSION="5.0.1"
-ENV UFG_VERSION="a74941a4b7270ddadddf2dcca0246f3b122c1be1"
-ENV BASIS_VERSION="1.15_rel2"
+# Tool versions (overridable at build time via --build-arg)
+ARG ASSIMP_VERSION=6.0.5
+ARG UFG_VERSION=4c768e33547a78018af75d3ee14c0715603c90bf
+# Draco is a build-from-source dependency of UFG. Pinning to a known-good tag.
+ARG DRACO_VERSION=1.5.7
+# stb_image.h is a single-header library — pin to a specific commit for reproducibility.
+ARG STB_IMAGE_COMMIT=f0569113c93ad095470c54bf34a17b36646bbbb5
 
-# BASIS UNIVERSAL ENV VARIABLES
-ENV BASIS_SRC="basissrc"
-ENV BASIS_BIN_PATH="${BASE_DIR}/xrutils/basisuniversal/bin"
-ENV PATH="${PATH}:${BASIS_BIN_PATH}"
+ENV ASSIMP_VERSION=${ASSIMP_VERSION}
+ENV UFG_VERSION=${UFG_VERSION}
 
-# ASSIMP ENV VARIABLES
-ENV ASSIMP_SRC="assimpsrc"
-ENV ASSIMP_BIN_PATH="${BASE_DIR}/xrutils/assimp/bin"
-ENV ASSIMP_LIB_PATH="${BASE_DIR}/xrutils/assimp/lib"
-ENV PATH="${PATH}:${ASSIMP_BIN_PATH}"
-ENV LD_LIBRARY_PATH="${LD_LIBRARY_PATH}:${ASSIMP_LIB_PATH}"
+ENV BASE_DIR=/usr/src/app
 
-# UFG ENV VARIABLES
-ENV UFG_SRC="ufgsrc"
-ENV UFG_BIN_PATH="${BASE_DIR}/xrutils/ufg/bin"
-ENV UFG_LIB_PATH="${BASE_DIR}/xrutils/ufg/lib"
-ENV PATH="${PATH}:${UFG_BIN_PATH}"
-ENV LD_LIBRARY_PATH="${LD_LIBRARY_PATH}:${UFG_LIB_PATH}"
+# ASSIMP env
+ENV ASSIMP_BIN_PATH=${BASE_DIR}/xrutils/assimp/bin
+ENV ASSIMP_LIB_PATH=${BASE_DIR}/xrutils/assimp/lib
+ENV PATH=${PATH}:${ASSIMP_BIN_PATH}
+ENV LD_LIBRARY_PATH=${LD_LIBRARY_PATH}:${ASSIMP_LIB_PATH}
 
-# ARCOREIMG ENV VARIABLES
-ENV ARCOREIMG_SRC="arcoresrc"
-ENV ARCOREIMG_BIN_PATH="${BASE_DIR}/xrutils/arcoreimg/bin"
-ENV PATH="${PATH}:${ARCOREIMG_BIN_PATH}"
-
-# FBX2GLTF ENV VARIABLES
-ENV FBX2GLTF_BIN_PATH="${BASE_DIR}/xrutils/fbx2gltf/bin"
-ENV PATH="${PATH}:${FBX2GLTF_BIN_PATH}"
+# UFG env
+ENV UFG_BIN_PATH=${BASE_DIR}/xrutils/ufg/bin
+ENV UFG_LIB_PATH=${BASE_DIR}/xrutils/ufg/lib
+ENV UFG_PLUGIN_PATH=${BASE_DIR}/xrutils/ufg/plugin/usd
+ENV PATH=${PATH}:${UFG_BIN_PATH}
+ENV LD_LIBRARY_PATH=${LD_LIBRARY_PATH}:${UFG_LIB_PATH}
+# Make the glTF SdfFileFormat plugin discoverable by USD's plugin loader.
+ENV PXR_PLUGINPATH_NAME=${PXR_PLUGINPATH_NAME:+${PXR_PLUGINPATH_NAME}:}${UFG_PLUGIN_PATH}
 
 WORKDIR ${BASE_DIR}
 
-# Required for compiling the various sources
-RUN apt-get update && apt-get install -y --no-install-recommends \
+RUN set -eux; \
+	apt-get update; \
+	apt-get install -y --no-install-recommends \
 	git \
+	ca-certificates \
+	curl \
 	build-essential \
 	cmake \
-	make \
-	nasm \
-	wget \
-	python3-dev \
-	libpython3.7 \
-	curl && \
-	# All our pre-compiled binaries and compiled binaries will be going
-	# in this folder
-	mkdir -p xrutils && \
-	# Basis Universal Clone/Compile
-	# More info @ https://github.com/BinomialLLC/basis_universal
-	git clone https://github.com/BinomialLLC/basis_universal ${BASIS_SRC} && \
-	cd ${BASIS_SRC} && git checkout tags/v${BASIS_VERSION} && cd ../ && \
-	cd ${BASIS_SRC} && cmake CMakeLists.txt && make && cd ../ && \
-	mkdir -p xrutils/basisuniversal && \
-	mv ${BASIS_SRC}/bin ${BASIS_BIN_PATH} && \
-	chmod +x ${BASIS_BIN_PATH}/basisu && \
-	chmod 777 ${BASIS_BIN_PATH}/basisu && \
-	rm -rf ${BASIS_SRC} && \
-	# Assimp Clone/Compile
-	# More info @ https://github.com/assimp/assimp
-	git clone https://github.com/assimp/assimp ${ASSIMP_SRC} && \
-	cd ${ASSIMP_SRC} && git checkout tags/v${ASSIMP_VERSION} && cd ../ && \
-	cd ${ASSIMP_SRC} && cmake CMakeLists.txt && make -j4 && cd ../ && \
-	mkdir -p xrutils/assimp && \
-	mv ${ASSIMP_SRC}/lib ${ASSIMP_LIB_PATH} && \
-	mv ${ASSIMP_SRC}/bin ${ASSIMP_BIN_PATH} && \
-	chmod +x ${ASSIMP_BIN_PATH}/assimp && \
-	chmod 777 ${ASSIMP_BIN_PATH}/assimp && \
-	rm -rf ${ASSIMP_SRC} && \
-	rm -rf ${ASSIMP_BIN_PATH}/unit && \
-	# Clone and setup the Image Marker quality checker
-	# More info @ https://github.com/google-ar/arcore-android-sdk
-	git clone https://github.com/google-ar/arcore-android-sdk ${ARCOREIMG_SRC} && \
-	cd ${ARCOREIMG_SRC} && git checkout tags/v${ARCORE_VERSION} && cd ../ && \
-	mkdir -p ${ARCOREIMG_BIN_PATH} && \
-	mv ${ARCOREIMG_SRC}/tools/arcoreimg/linux/arcoreimg ${ARCOREIMG_BIN_PATH}/arcoreimg && \
-	chmod +x ${ARCOREIMG_BIN_PATH}/arcoreimg && \
-	chmod 777 ${ARCOREIMG_BIN_PATH}/arcoreimg && \
-	rm -rf ${ARCOREIMG_SRC} && \
-	# Clone and setup the FBX->GLTF2 Converter
-	# More info @ https://github.com/facebookincubator/FBX2glTF
-	wget https://github.com/facebookincubator/FBX2glTF/releases/download/v${FBX2GLTF_VERSION}/FBX2glTF-linux-x64 && \
-	mkdir -p ${FBX2GLTF_BIN_PATH} && \
-	mv FBX2glTF-linux-x64 ${FBX2GLTF_BIN_PATH}/fbx2gltf && \
-	chmod +x ${FBX2GLTF_BIN_PATH}/fbx2gltf && \
-	chmod 777 ${FBX2GLTF_BIN_PATH}/fbx2gltf && \
-	# Clone and setup the Google usd_from_gltf converter
-	# More info @ https://github.com/google/usd_from_gltf
-	git clone https://github.com/Plattar/usd_from_gltf ${UFG_SRC} && \
-	cd ${UFG_SRC} && git checkout ${UFG_VERSION} && cd ../ && \
-	mkdir ufg && \
-	python3 ufgsrc/tools/ufginstall/ufginstall.py ufg ${USD_BUILD_PATH} && \
-	mkdir -p xrutils/ufg && \
-	mv ufg/lib ${UFG_LIB_PATH} && \
-	mv ufg/bin ${UFG_BIN_PATH} && \
-	rm -rf ${UFG_SRC} && \
-	rm -rf ufg && \
-	# remove packages we no longer need/require
-	# this keeps the container as small as possible
-	# if others need them, they can install when extending
-	apt-get purge -y git \
+	pkg-config \
+	# UFG external deps (matches the find_package list in usd_from_gltf/CMakeLists.txt)
+	libpng-dev \
+	libturbojpeg0-dev \
+	libgif-dev \
+	zlib1g-dev \
+	libtclap-dev \
+	nlohmann-json3-dev; \
+	rm -rf /var/lib/apt/lists/*; \
+	mkdir -p xrutils; \
+	# --- Assimp -----------------------------------------------------------
+	git clone --branch "v${ASSIMP_VERSION}" --depth 1 https://github.com/assimp/assimp assimpsrc; \
+	cmake -S assimpsrc -B assimpsrc/build \
+		-DCMAKE_BUILD_TYPE=Release \
+		-DCMAKE_INSTALL_PREFIX="${BASE_DIR}/xrutils/assimp" \
+		-DCMAKE_INSTALL_LIBDIR=lib \
+		-DBUILD_SHARED_LIBS=ON \
+		-DASSIMP_BUILD_ASSIMP_TOOLS=ON \
+		-DASSIMP_BUILD_TESTS=OFF \
+		-DASSIMP_BUILD_SAMPLES=OFF \
+		-DASSIMP_WARNINGS_AS_ERRORS=OFF \
+		-DASSIMP_BUILD_ZLIB=ON \
+		-DASSIMP_INSTALL=ON \
+		-DASSIMP_INSTALL_PDB=OFF; \
+	cmake --build assimpsrc/build -j"$(nproc)"; \
+	cmake --install assimpsrc/build; \
+	# Trim install footprint — keep runtime only.
+	rm -rf \
+		"${BASE_DIR}/xrutils/assimp/include" \
+		"${BASE_DIR}/xrutils/assimp/lib/cmake" \
+		"${BASE_DIR}/xrutils/assimp/lib/pkgconfig"; \
+	rm -rf assimpsrc; \
+	# --- stb_image.h (single header) -------------------------------------
+	mkdir -p /usr/local/include/stb; \
+	curl -fsSL \
+	"https://raw.githubusercontent.com/nothings/stb/${STB_IMAGE_COMMIT}/stb_image.h" \
+	-o /usr/local/include/stb/stb_image.h; \
+	# --- Draco (built from source for reproducibility) -------------------
+	git clone --branch "${DRACO_VERSION}" --depth 1 https://github.com/google/draco dracosrc; \
+	cmake -S dracosrc -B dracosrc/build \
+	-DCMAKE_BUILD_TYPE=Release \
+	-DCMAKE_INSTALL_PREFIX=/usr/local \
+	-DBUILD_SHARED_LIBS=OFF \
+	-DDRACO_TRANSCODER_SUPPORTED=OFF; \
+	cmake --build dracosrc/build -j"$(nproc)"; \
+	cmake --install dracosrc/build; \
+	rm -rf dracosrc; \
+	# --- usd_from_gltf (Plattar fork, pinned to UFG_VERSION) --------------
+	git clone https://github.com/Plattar/usd_from_gltf ufgsrc; \
+	(cd ufgsrc && git checkout "${UFG_VERSION}"); \
+	cmake -S ufgsrc -B ufgsrc/build \
+	-DCMAKE_BUILD_TYPE=Release \
+	-DUSD_DIR="${USD_BUILD_PATH}" \
+	-DSTB_IMAGE_INCLUDE_DIR=/usr/local/include/stb \
+	-DCMAKE_PREFIX_PATH="/usr/local;${USD_BUILD_PATH}"; \
+	cmake --build ufgsrc/build -j"$(nproc)"; \
+	cmake --install ufgsrc/build --prefix "${BASE_DIR}/ufg"; \
+	mkdir -p xrutils/ufg; \
+	mv "${BASE_DIR}/ufg/bin" "${UFG_BIN_PATH}"; \
+	mv "${BASE_DIR}/ufg/lib" "${UFG_LIB_PATH}"; \
+	if [ -d "${BASE_DIR}/ufg/plugin" ]; then \
+	mkdir -p "${BASE_DIR}/xrutils/ufg/plugin"; \
+	mv "${BASE_DIR}/ufg/plugin/usd" "${UFG_PLUGIN_PATH}"; \
+	fi; \
+	rm -rf ufgsrc "${BASE_DIR}/ufg"; \
+	# --- cleanup ----------------------------------------------------------
+	apt-get purge -y \
+	git \
+	curl \
 	build-essential \
 	cmake \
-	make \
-	nasm \
-	wget \
-	python3-dev \
-	curl && \
-	apt autoremove -y && \
-	apt-get autoclean -y
+	pkg-config \
+	libpng-dev \
+	libturbojpeg0-dev \
+	libgif-dev \
+	zlib1g-dev \
+	libtclap-dev \
+	nlohmann-json3-dev; \
+	apt-get autoremove -y; \
+	apt-get autoclean -y; \
+	# Reinstall the runtime shared libs that UFG was linked against.
+	apt-get update; \
+	apt-get install -y --no-install-recommends \
+	libpng16-16 \
+	libturbojpeg0 \
+	libgif7 \
+	zlib1g; \
+	rm -rf /var/lib/apt/lists/* /usr/local/include/stb /usr/local/lib/cmake/draco /usr/local/lib/libdraco.a /usr/local/include/draco

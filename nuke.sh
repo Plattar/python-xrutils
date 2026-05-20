@@ -1,6 +1,6 @@
 #!/bin/sh
 
-# Nukes all built docker images
-docker stop plattar-xrutils
-docker rm -v plattar-xrutils
-docker rmi plattar/python-xrutils:latest --force
+# Nukes the local python-xrutils container and image
+docker stop plattar-xrutils 2>/dev/null || true
+docker rm -v plattar-xrutils 2>/dev/null || true
+docker rmi ghcr.io/plattar/python-xrutils:latest --force

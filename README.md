@@ -1,65 +1,71 @@
 [![Twitter: @plattarglobal](https://img.shields.io/badge/contact-@plattarglobal-blue.svg?style=flat)](https://twitter.com/plattarglobal)
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg?style=flat)](LICENSE)
 
-_Python XRUtils_ is a docker image that contains a number of pre-built tools useful for 3D/2D file conversions. These tools typically take a long time to build from source. This image can serve as a useful base for other applications. Check out the Plattar [dockerhub](https://hub.docker.com/r/plattar/python-xrutils) repository for the latest pre-built images.
+_Python XRUtils_ is a Docker image that bundles a set of pre-built 3D conversion tools on top of [python-usd-ar](https://github.com/Plattar/python-usd-ar). These tools take a long time to build from source, so this container is useful as a base image for downstream pipelines.
+
+Pre-built images are published to the GitHub Container Registry: [`ghcr.io/plattar/python-xrutils`](https://github.com/Plattar/python-xrutils/pkgs/container/python-xrutils). Multi-arch manifests are produced for both `linux/amd64` and `linux/arm64`.
+
+The image follows its own version scheme (e.g. `2.7.1`) — the underlying OpenUSD version it links against is pinned in the Dockerfile via the `USD_VERSION` build arg and is independent from this image's tag.
+
+```sh
+docker pull ghcr.io/plattar/python-xrutils:latest
+# or pin a specific python-xrutils release
+docker pull ghcr.io/plattar/python-xrutils:2.7.1
+```
 
 * * *
 
-### About
+### What's inside
 
--   Convert GLTF2 models into USDZ
--   Convert FBX models into GLTF2
--   Check image tracking quality, useful for assigning as a marker image
--   Convert images into BASIS format
+-   Pixar [OpenUSD](https://github.com/PixarAnimationStudios/OpenUSD) toolchain (via `python-usd`)
+-   Apple [USDZ AR Schemas](https://developer.apple.com/documentation/arkit/usdz_schemas_for_ar) (via `python-usd-ar`)
+-   [Assimp](https://github.com/assimp/assimp) — general-purpose 3D asset import/export
+-   [usd_from_gltf](https://github.com/Plattar/usd_from_gltf) (Plattar fork) — glTF2 → USDZ converter
 
 ### Quickstart
 
-Prebuilt containers are available from Plattar [dockerhub](https://hub.docker.com/r/plattar/python-xrutils) repository.
-
-##### Building/Running Locally
-
 ```sh
-# to build a local version of this repository run the following script
-docker-compose -f live.yml build
+# Build locally
+docker compose -f live.yml build
 
-# once built, run the following script to bring up the container
-docker-compose -f live.yml up
+# Run it
+docker compose -f live.yml up
 
-# once the container is running, the user can exec into it with the following command
+# Exec into it
 docker exec -it plattar-xrutils /bin/sh
 
-# to clean everything run the following script as follows
+# Tear down
 sh nuke.sh
 ```
 
 ### Usage
 
-Built container places all executables in the PATH environment and can be accessed as follows.
+All built executables are on `PATH`:
 
 ```sh
-# Use Google ARCore arcoreimg tool
-arcoreimg eval-img --input_image_path=$IMAGE_PATH
-
-# Use Assimp assimp tool
+# Convert any supported model with assimp
 assimp export $FROM_MODEL_FILE_PATH $TO_MODEL_FILE_PATH
 
-# Use Facebook fbx2gltf tool
-fbx2gltf --verbose --input $FROM_MODEL_FILE_PATH --output $TO_MODEL_FILE_PATH
-
-# Use Google USD from GLTF tool
+# Convert glTF2 to USDZ
 usd_from_gltf $FROM_MODEL_FILE_PATH $TO_MODEL_FILE_PATH
-
-# Use Basis Universal tool
-basisu $FROM_IMAGE_FILE_PATH
 ```
+
+### Building a new release
+
+Builds are produced by `.github/workflows/publish.yml` and triggered exclusively by pushing a git tag. The tag name becomes the published image tag.
+
+```sh
+git tag 2.7.1
+git push origin 2.7.1
+```
+
+Each tag push produces a multi-arch manifest tagged as `version-<tag>`, `<tag>`, and `latest`. The Dockerfile pins the underlying OpenUSD base (`USD_VERSION` ARG, currently `26.05`) and the UFG commit (`UFG_VERSION` ARG) — bump those in `Dockerfile` when you want to move to a new base or UFG revision, then cut a new tag.
 
 ### Acknowledgements
 
 This tool relies on the following open source projects.
 
--   [Facebook Incubator FBX to GLTF Converter](https://github.com/facebookincubator/FBX2glTF)
--   [Pixar Animation Studio USD Toolchain](https://github.com/PixarAnimationStudios/USD)
--   [Google ARCore SDK](https://github.com/google-ar/arcore-android-sdk)
--   [Google USD From GLTF Project](https://github.com/google/usd_from_gltf)
--   [Assimp Project](https://github.com/assimp/assimp)
--   [BinomialLLC Basis Universal Project](https://github.com/binomialLLC/basis_universal)
+-   [Pixar OpenUSD](https://github.com/PixarAnimationStudios/OpenUSD)
+-   [Apple USDZ Schemas](https://developer.apple.com/documentation/arkit/usdz_schemas_for_ar)
+-   [Assimp](https://github.com/assimp/assimp)
+-   [Plattar/usd_from_gltf](https://github.com/Plattar/usd_from_gltf) (fork of Google's [usd_from_gltf](https://github.com/google/usd_from_gltf))
