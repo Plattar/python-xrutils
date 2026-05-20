@@ -18,7 +18,7 @@ LABEL org.opencontainers.image.vendor="Plattar"
 
 # Tool versions (overridable at build time via --build-arg)
 ARG ASSIMP_VERSION=6.0.5
-ARG UFG_VERSION=4c768e33547a78018af75d3ee14c0715603c90bf
+ARG UFG_VERSION=3bad954b944fc097200ea4171fe76f9ded82ca9a
 # Draco is a build-from-source dependency of UFG. Pinning to a known-good tag.
 ARG DRACO_VERSION=1.5.7
 # stb_image.h is a single-header library — pin to a specific commit for reproducibility.
@@ -67,24 +67,24 @@ RUN set -eux; \
 	# --- Assimp -----------------------------------------------------------
 	git clone --branch "v${ASSIMP_VERSION}" --depth 1 https://github.com/assimp/assimp assimpsrc; \
 	cmake -S assimpsrc -B assimpsrc/build \
-		-DCMAKE_BUILD_TYPE=Release \
-		-DCMAKE_INSTALL_PREFIX="${BASE_DIR}/xrutils/assimp" \
-		-DCMAKE_INSTALL_LIBDIR=lib \
-		-DBUILD_SHARED_LIBS=ON \
-		-DASSIMP_BUILD_ASSIMP_TOOLS=ON \
-		-DASSIMP_BUILD_TESTS=OFF \
-		-DASSIMP_BUILD_SAMPLES=OFF \
-		-DASSIMP_WARNINGS_AS_ERRORS=OFF \
-		-DASSIMP_BUILD_ZLIB=ON \
-		-DASSIMP_INSTALL=ON \
-		-DASSIMP_INSTALL_PDB=OFF; \
+	-DCMAKE_BUILD_TYPE=Release \
+	-DCMAKE_INSTALL_PREFIX="${BASE_DIR}/xrutils/assimp" \
+	-DCMAKE_INSTALL_LIBDIR=lib \
+	-DBUILD_SHARED_LIBS=ON \
+	-DASSIMP_BUILD_ASSIMP_TOOLS=ON \
+	-DASSIMP_BUILD_TESTS=OFF \
+	-DASSIMP_BUILD_SAMPLES=OFF \
+	-DASSIMP_WARNINGS_AS_ERRORS=OFF \
+	-DASSIMP_BUILD_ZLIB=ON \
+	-DASSIMP_INSTALL=ON \
+	-DASSIMP_INSTALL_PDB=OFF; \
 	cmake --build assimpsrc/build -j"$(nproc)"; \
 	cmake --install assimpsrc/build; \
 	# Trim install footprint — keep runtime only.
 	rm -rf \
-		"${BASE_DIR}/xrutils/assimp/include" \
-		"${BASE_DIR}/xrutils/assimp/lib/cmake" \
-		"${BASE_DIR}/xrutils/assimp/lib/pkgconfig"; \
+	"${BASE_DIR}/xrutils/assimp/include" \
+	"${BASE_DIR}/xrutils/assimp/lib/cmake" \
+	"${BASE_DIR}/xrutils/assimp/lib/pkgconfig"; \
 	rm -rf assimpsrc; \
 	# --- stb_image.h (single header) -------------------------------------
 	mkdir -p /usr/local/include/stb; \
@@ -92,11 +92,14 @@ RUN set -eux; \
 	"https://raw.githubusercontent.com/nothings/stb/${STB_IMAGE_COMMIT}/stb_image.h" \
 	-o /usr/local/include/stb/stb_image.h; \
 	# --- Draco (built from source for reproducibility) -------------------
+	# PIC is required because libdraco.a gets linked into the ufg_plugin shared
+	# library; AArch64's PG_HI21 relocations can't be used in a .so otherwise.
 	git clone --branch "${DRACO_VERSION}" --depth 1 https://github.com/google/draco dracosrc; \
 	cmake -S dracosrc -B dracosrc/build \
 	-DCMAKE_BUILD_TYPE=Release \
 	-DCMAKE_INSTALL_PREFIX=/usr/local \
 	-DBUILD_SHARED_LIBS=OFF \
+	-DCMAKE_POSITION_INDEPENDENT_CODE=ON \
 	-DDRACO_TRANSCODER_SUPPORTED=OFF; \
 	cmake --build dracosrc/build -j"$(nproc)"; \
 	cmake --install dracosrc/build; \
